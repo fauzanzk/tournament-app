@@ -6,6 +6,7 @@ import '../../domain/usecases/add_match.dart';
 import '../../domain/usecases/delete_match.dart';
 import '../../domain/usecases/get_matches.dart';
 import '../../domain/usecases/update_match.dart';
+import '../../domain/usecases/calculate_standings.dart';
 
 class BracketPage extends StatefulWidget {
   final Tournament tournament;
@@ -29,6 +30,7 @@ class BracketPage extends StatefulWidget {
 
 class _BracketPageState extends State<BracketPage> {
   late final bool _isSwiss;
+  final CalculateStandings _calculateStandingsUsecase = CalculateStandings();
   List<BracketMatch> _matches = [];
   bool _isLoading = true;
 
@@ -121,35 +123,6 @@ class _BracketPageState extends State<BracketPage> {
     if (match.scoreA > match.scoreB) return 'Pemenang: ${match.playerA}';
     if (match.scoreB > match.scoreA) return 'Pemenang: ${match.playerB}';
     return 'Hasil: Seri';
-  }
-
-  Map<String, int> _calculateStandings() {
-    final points = <String, int>{};
-
-    void ensureParticipant(String name) {
-      points.putIfAbsent(name, () => 0);
-    }
-
-    for (final match in _matches) {
-      ensureParticipant(match.playerA);
-      ensureParticipant(match.playerB);
-
-      if (!match.isFinished) continue;
-
-      if (match.scoreA > match.scoreB) {
-        points[match.playerA] = (points[match.playerA] ?? 0) + 3;
-      } else if (match.scoreB > match.scoreA) {
-        points[match.playerB] = (points[match.playerB] ?? 0) + 3;
-      } else {
-        points[match.playerA] = (points[match.playerA] ?? 0) + 1;
-        points[match.playerB] = (points[match.playerB] ?? 0) + 1;
-      }
-    }
-
-    final sortedEntries = points.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    return {for (final entry in sortedEntries) entry.key: entry.value};
   }
 
   Future<void> _editMatchScore(BracketMatch match) async {
@@ -337,7 +310,7 @@ class _BracketPageState extends State<BracketPage> {
   @override
   Widget build(BuildContext context) {
     final tournament = widget.tournament;
-    final standings = _calculateStandings();
+    final standings = _calculateStandingsUsecase(_matches);
 
     return DefaultTabController(
       length: 3,
@@ -396,36 +369,86 @@ class _BracketPageState extends State<BracketPage> {
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Klasemen / Poin Sementara',
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
-                              const SizedBox(height: 8),
-                              ...standings.entries.map((entry) {
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 2,
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(entry.key),
-                                      Text(
-                                        '${entry.value} pts',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
+                          child: _isSwiss
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Klasemen Poin Swiss',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    ...standings.entries.map((entry) {
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 2,
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }),
-                            ],
-                          ),
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(entry.key),
+                                            Text(
+                                              '${entry.value} pts',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }),
+                                  ],
+                                )
+                              : Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Alur Gugur (Single Elimination)',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    ..._matches.map((match) {
+                                      final winnerText = !match.isFinished
+                                          ? 'Menunggu hasil'
+                                          : match.scoreA > match.scoreB
+                                          ? '${match.playerA} lolos'
+                                          : match.scoreB > match.scoreA
+                                          ? '${match.playerB} lolos'
+                                          : 'Seri';
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 3,
+                                        ),
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                '${match.roundLabel}: ${match.playerA} vs ${match.playerB}',
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              winnerText,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: match.isFinished
+                                                    ? Colors.indigo
+                                                    : Colors.grey,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }),
+                                  ],
+                                ),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -445,7 +468,7 @@ class _BracketPageState extends State<BracketPage> {
                             subtitle: Text(
                               [
                                 '${match.roundLabel} • Skor: ${match.scoreA} - ${match.scoreB}',
-                                if (winner != null) winner,
+                                ?winner,
                               ].join('\n'),
                             ),
                             trailing: Row(
