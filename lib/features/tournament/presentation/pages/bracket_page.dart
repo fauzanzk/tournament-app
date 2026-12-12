@@ -3,10 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/entities/bracket_match.dart';
 import '../../domain/entities/tournament.dart';
 import '../../domain/usecases/add_match.dart';
+import '../../domain/usecases/calculate_standings.dart';
 import '../../domain/usecases/delete_match.dart';
 import '../../domain/usecases/get_matches.dart';
 import '../../domain/usecases/update_match.dart';
-import '../../domain/usecases/calculate_standings.dart';
 
 class BracketPage extends StatefulWidget {
   final Tournament tournament;
@@ -33,6 +33,159 @@ class _BracketPageState extends State<BracketPage> {
   final CalculateStandings _calculateStandingsUsecase = CalculateStandings();
   List<BracketMatch> _matches = [];
   bool _isLoading = true;
+  String _selectedStatusFilter = 'Semua';
+  final List<String> _statusFilters = const ['Semua', 'Live', 'Selesai'];
+  String _selectedRoundFilter = 'Semua Ronde';
+
+  List<String> get _availableRounds {
+    final rounds = <String>{'Semua Ronde'};
+    for (final match in _matches) {
+      final label = match.roundLabel.trim();
+      if (label.isNotEmpty) {
+        rounds.add(label);
+      }
+    }
+    return rounds.toList();
+  }
+
+  List<BracketMatch> get _filteredMatches {
+    final activeRound = _availableRounds.contains(_selectedRoundFilter)
+        ? _selectedRoundFilter
+        : 'Semua Ronde';
+
+    return _matches.where((match) {
+      final matchesStatus = switch (_selectedStatusFilter) {
+        'Live' => !match.isFinished,
+        'Selesai' => match.isFinished,
+        _ => true,
+      };
+      final matchesRound =
+          activeRound == 'Semua Ronde' ||
+          match.roundLabel.trim() == activeRound;
+      return matchesStatus && matchesRound;
+    }).toList();
+  }
+
+  String? _winnerName(BracketMatch match) {
+    if (!match.isFinished) return null;
+    if (match.scoreA > match.scoreB) return match.playerA;
+    if (match.scoreB > match.scoreA) return match.playerB;
+    return null;
+  }
+
+  List<String> _winnersForRoundKeyword(String keyword) {
+    if (_isSwiss) return const [];
+    final winners = <String>[];
+    for (final match in _matches) {
+      final matchesRound = match.roundLabel.toLowerCase().contains(keyword);
+      if (!matchesRound) continue;
+      final winner = _winnerName(match);
+      if (winner != null && !winners.contains(winner)) {
+        winners.add(winner);
+      }
+    }
+    return winners;
+  }
+
+  List<String> get _quarterfinalWinners =>
+      _winnersForRoundKeyword('perempatfinal');
+
+  List<String> get _semifinalWinners => _winnersForRoundKeyword('semifinal');
+
+  bool get _hasSemifinalMatches =>
+      _matches.any((m) => m.roundLabel.toLowerCase().contains('semifinal'));
+
+  bool get _hasFinalMatch =>
+      _matches.any((m) => m.roundLabel.trim().toLowerCase() == 'final');
+
+  bool get _canGenerateSemifinals {
+    if (_isSwiss) return false;
+    return !_hasSemifinalMatches && _quarterfinalWinners.length >= 4;
+  }
+
+  bool get _canGenerateFinal {
+    if (_isSwiss) return false;
+    return !_hasFinalMatch && _semifinalWinners.length >= 2;
+  }
+
+  String? get _nextRoundButtonLabel {
+    if (_canGenerateSemifinals) {
+      return 'Buat Semifinal (${_quarterfinalWinners.length} Lolos)';
+    }
+    if (_canGenerateFinal) {
+      return 'Buat Final: ${_semifinalWinners[0]} vs ${_semifinalWinners[1]}';
+    }
+    return null;
+  }
+
+  Future<void> _generateNextKnockoutRound() async {
+    final baseId =
+        '${widget.tournament.id}_${DateTime.now().millisecondsSinceEpoch}';
+
+    if (_canGenerateSemifinals) {
+      final qWinners = _quarterfinalWinners;
+      final sf1 = BracketMatch(
+        id: '${baseId}_sf1',
+        tournamentId: widget.tournament.id,
+        roundLabel: 'Semifinal 1',
+        playerA: qWinners[0],
+        playerB: qWinners[1],
+        scoreA: 0,
+        scoreB: 0,
+        isFinished: false,
+      );
+      final sf2 = BracketMatch(
+        id: '${baseId}_sf2',
+        tournamentId: widget.tournament.id,
+        roundLabel: 'Semifinal 2',
+        playerA: qWinners[2],
+        playerB: qWinners[3],
+        scoreA: 0,
+        scoreB: 0,
+        isFinished: false,
+      );
+
+      await widget.addMatch(sf1);
+      await widget.addMatch(sf2);
+      await _loadMatches();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Pertandingan Semifinal 1 & 2 berhasil dibuat.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (_canGenerateFinal) {
+      final sWinners = _semifinalWinners;
+      final finalMatch = BracketMatch(
+        id: '${baseId}_final',
+        tournamentId: widget.tournament.id,
+        roundLabel: 'Final',
+        playerA: sWinners[0],
+        playerB: sWinners[1],
+        scoreA: 0,
+        scoreB: 0,
+        isFinished: false,
+      );
+
+      await widget.addMatch(finalMatch);
+      await _loadMatches();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Pertandingan Final dibuat: ${sWinners[0]} vs ${sWinners[1]}',
+            ),
+          ),
+        );
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -366,6 +519,54 @@ class _BracketPageState extends State<BracketPage> {
                         style: TextStyle(fontSize: 12),
                       ),
                       const SizedBox(height: 12),
+                      SizedBox(
+                        height: 40,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _statusFilters.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (context, index) {
+                            final filter = _statusFilters[index];
+                            final selected = _selectedStatusFilter == filter;
+                            return ChoiceChip(
+                              label: Text(filter),
+                              selected: selected,
+                              onSelected: (_) {
+                                setState(() {
+                                  _selectedStatusFilter = filter;
+                                });
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 40,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _availableRounds.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (context, index) {
+                            final round = _availableRounds[index];
+                            final activeRound =
+                                _availableRounds.contains(_selectedRoundFilter)
+                                ? _selectedRoundFilter
+                                : 'Semua Ronde';
+                            final selected = activeRound == round;
+                            return ChoiceChip(
+                              label: Text(round),
+                              selected: selected,
+                              onSelected: (_) {
+                                setState(() {
+                                  _selectedRoundFilter = round;
+                                });
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(12),
@@ -380,18 +581,27 @@ class _BracketPageState extends State<BracketPage> {
                                           .titleSmall,
                                     ),
                                     const SizedBox(height: 8),
-                                    ...standings.entries.map((entry) {
+                                    ...standings.map((entry) {
+                                      final diffPrefix = entry.scoreDiff > 0
+                                          ? '+'
+                                          : '';
                                       return Padding(
                                         padding: const EdgeInsets.symmetric(
-                                          vertical: 2,
+                                          vertical: 3,
                                         ),
                                         child: Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
                                           children: [
-                                            Text(entry.key),
+                                            Expanded(child: Text(entry.player)),
                                             Text(
-                                              '${entry.value} pts',
+                                              '${entry.wins}W • $diffPrefix${entry.scoreDiff}',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Colors.grey,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Text(
+                                              '${entry.points} pts',
                                               style: const TextStyle(
                                                 fontWeight: FontWeight.bold,
                                               ),
@@ -452,45 +662,65 @@ class _BracketPageState extends State<BracketPage> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      ..._matches.map((match) {
-                        final winner = _winnerLabel(match);
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: ListTile(
-                            leading: Icon(
-                              match.isFinished
-                                  ? Icons.check_circle_outline
-                                  : (_isSwiss
-                                        ? Icons.grid_view_outlined
-                                        : Icons.emoji_events_outlined),
+                      if (_nextRoundButtonLabel != null) ...[
+                        FilledButton.icon(
+                          onPressed: _generateNextKnockoutRound,
+                          icon: const Icon(Icons.emoji_events),
+                          label: Text(_nextRoundButtonLabel!),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (_filteredMatches.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: Text(
+                              'Tidak ada pertandingan yang cocok dengan filter.',
                             ),
-                            title: Text('${match.playerA} vs ${match.playerB}'),
-                            subtitle: Text(
-                              [
-                                '${match.roundLabel} • Skor: ${match.scoreA} - ${match.scoreB}',
-                                ?winner,
-                              ].join('\n'),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(_statusLabel(match)),
-                                const SizedBox(width: 4),
-                                const Icon(Icons.edit, size: 18),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 20,
-                                  ),
-                                  tooltip: 'Hapus pertandingan',
-                                  onPressed: () => _deleteMatch(match),
-                                ),
-                              ],
-                            ),
-                            onTap: () => _editMatchScore(match),
                           ),
-                        );
-                      }),
+                        )
+                      else
+                        ..._filteredMatches.map((match) {
+                          final winner = _winnerLabel(match);
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            child: ListTile(
+                              leading: Icon(
+                                match.isFinished
+                                    ? Icons.check_circle_outline
+                                    : (_isSwiss
+                                          ? Icons.grid_view_outlined
+                                          : Icons.emoji_events_outlined),
+                              ),
+                              title: Text(
+                                '${match.playerA} vs ${match.playerB}',
+                              ),
+                              subtitle: Text(
+                                [
+                                  '${match.roundLabel} • Skor: ${match.scoreA} - ${match.scoreB}',
+                                  ?winner,
+                                ].join('\n'),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(_statusLabel(match)),
+                                  const SizedBox(width: 4),
+                                  const Icon(Icons.edit, size: 18),
+                                  IconButton(
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 20,
+                                    ),
+                                    tooltip: 'Hapus pertandingan',
+                                    onPressed: () => _deleteMatch(match),
+                                  ),
+                                ],
+                              ),
+                              onTap: () => _editMatchScore(match),
+                            ),
+                          );
+                        }),
                     ],
                   ),
 
