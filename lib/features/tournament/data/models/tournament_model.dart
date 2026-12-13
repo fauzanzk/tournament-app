@@ -13,15 +13,31 @@ class TournamentModel extends Tournament {
   });
 
   factory TournamentModel.fromJson(Map<String, dynamic> json) {
+    final rawIsLive = json['isLive'] ?? json['is_live'];
     return TournamentModel(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      category: json['category'] as String,
-      format: json['format'] as String? ?? 'Single Elimination',
-      isLive: json['is_live'] as bool? ?? false,
-      liveStreamUrl: json['live_stream_url'] as String?,
-      scheduleInfo: json['schedule_info'] as String? ?? '-',
-      detailInfo: json['detail_info'] as String? ?? '-',
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      category: (json['category'] ?? '').toString(),
+      format: (json['format'] ?? '').toString(),
+      isLive: rawIsLive == true || rawIsLive == 1,
+      liveStreamUrl: (json['liveStreamUrl'] ?? json['live_stream_url'])
+          ?.toString(),
+      scheduleInfo: (json['scheduleInfo'] ?? json['schedule_info'] ?? '')
+          .toString(),
+      detailInfo: (json['detailInfo'] ?? json['detail_info'] ?? '').toString(),
     );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'name': name,
+      'category': category,
+      'format': format,
+      'isLive': isLive,
+      'liveStreamUrl': liveStreamUrl,
+      'scheduleInfo': scheduleInfo,
+      'detailInfo': detailInfo,
+    };
   }
 }

@@ -19,6 +19,32 @@ class BracketMatch {
     this.isFinished = false,
   });
 
+  factory BracketMatch.fromJson(Map<String, dynamic> json) {
+    return BracketMatch(
+      id: json['id'].toString(),
+      tournamentId: json['tournamentId'].toString(),
+      roundLabel: (json['roundLabel'] ?? '').toString(),
+      playerA: (json['playerA'] ?? '').toString(),
+      playerB: (json['playerB'] ?? '').toString(),
+      scoreA: (json['scoreA'] as num?)?.toInt() ?? 0,
+      scoreB: (json['scoreB'] as num?)?.toInt() ?? 0,
+      isFinished: json['isFinished'] == true || json['isFinished'] == 1,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'tournamentId': tournamentId,
+      'roundLabel': roundLabel,
+      'playerA': playerA,
+      'playerB': playerB,
+      'scoreA': scoreA,
+      'scoreB': scoreB,
+      'isFinished': isFinished,
+    };
+  }
+
   BracketMatch copyWith({
     String? id,
     String? tournamentId,
