@@ -33,6 +33,8 @@ class _BracketPageState extends State<BracketPage> {
   final CalculateStandings _calculateStandingsUsecase = CalculateStandings();
   List<BracketMatch> _matches = [];
   bool _isLoading = true;
+  bool _isMutating = false;
+  Object? _loadError;
   String _selectedStatusFilter = 'Semua';
   final List<String> _statusFilters = const ['Semua', 'Live', 'Selesai'];
   String _selectedRoundFilter = 'Semua Ronde';
@@ -118,71 +120,91 @@ class _BracketPageState extends State<BracketPage> {
     return null;
   }
 
+  void _showErrorSnackBar(String message, Object error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$message: $error'),
+        backgroundColor: Colors.redAccent,
+      ),
+    );
+  }
+
   Future<void> _generateNextKnockoutRound() async {
+    if (_isMutating) return;
     final baseId =
         '${widget.tournament.id}_${DateTime.now().millisecondsSinceEpoch}';
 
-    if (_canGenerateSemifinals) {
-      final qWinners = _quarterfinalWinners;
-      final sf1 = BracketMatch(
-        id: '${baseId}_sf1',
-        tournamentId: widget.tournament.id,
-        roundLabel: 'Semifinal 1',
-        playerA: qWinners[0],
-        playerB: qWinners[1],
-        scoreA: 0,
-        scoreB: 0,
-        isFinished: false,
-      );
-      final sf2 = BracketMatch(
-        id: '${baseId}_sf2',
-        tournamentId: widget.tournament.id,
-        roundLabel: 'Semifinal 2',
-        playerA: qWinners[2],
-        playerB: qWinners[3],
-        scoreA: 0,
-        scoreB: 0,
-        isFinished: false,
-      );
-
-      await widget.addMatch(sf1);
-      await widget.addMatch(sf2);
-      await _loadMatches();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Pertandingan Semifinal 1 & 2 berhasil dibuat.'),
-          ),
+    setState(() => _isMutating = true);
+    try {
+      if (_canGenerateSemifinals) {
+        final qWinners = _quarterfinalWinners;
+        final sf1 = BracketMatch(
+          id: '${baseId}_sf1',
+          tournamentId: widget.tournament.id,
+          roundLabel: 'Semifinal 1',
+          playerA: qWinners[0],
+          playerB: qWinners[1],
+          scoreA: 0,
+          scoreB: 0,
+          isFinished: false,
         );
-      }
-      return;
-    }
+        final sf2 = BracketMatch(
+          id: '${baseId}_sf2',
+          tournamentId: widget.tournament.id,
+          roundLabel: 'Semifinal 2',
+          playerA: qWinners[2],
+          playerB: qWinners[3],
+          scoreA: 0,
+          scoreB: 0,
+          isFinished: false,
+        );
 
-    if (_canGenerateFinal) {
-      final sWinners = _semifinalWinners;
-      final finalMatch = BracketMatch(
-        id: '${baseId}_final',
-        tournamentId: widget.tournament.id,
-        roundLabel: 'Final',
-        playerA: sWinners[0],
-        playerB: sWinners[1],
-        scoreA: 0,
-        scoreB: 0,
-        isFinished: false,
-      );
+        await widget.addMatch(sf1);
+        await widget.addMatch(sf2);
+        await _loadMatches(showSpinner: false);
 
-      await widget.addMatch(finalMatch);
-      await _loadMatches();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Pertandingan Final dibuat: ${sWinners[0]} vs ${sWinners[1]}',
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Pertandingan Semifinal 1 & 2 berhasil dibuat.'),
             ),
-          ),
+          );
+        }
+        return;
+      }
+
+      if (_canGenerateFinal) {
+        final sWinners = _semifinalWinners;
+        final finalMatch = BracketMatch(
+          id: '${baseId}_final',
+          tournamentId: widget.tournament.id,
+          roundLabel: 'Final',
+          playerA: sWinners[0],
+          playerB: sWinners[1],
+          scoreA: 0,
+          scoreB: 0,
+          isFinished: false,
         );
+
+        await widget.addMatch(finalMatch);
+        await _loadMatches(showSpinner: false);
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Pertandingan Final dibuat: ${sWinners[0]} vs ${sWinners[1]}',
+              ),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      _showErrorSnackBar('Gagal membuat babak berikutnya', e);
+    } finally {
+      if (mounted) {
+        setState(() => _isMutating = false);
       }
     }
   }
@@ -194,71 +216,30 @@ class _BracketPageState extends State<BracketPage> {
     _loadMatches();
   }
 
-  Future<void> _loadMatches() async {
-    setState(() => _isLoading = true);
-    final loaded = await widget.getMatches(widget.tournament.id);
-    if (loaded.isEmpty) {
-      final defaults = _defaultMatchesForTournament();
-      for (final item in defaults) {
-        await widget.addMatch(item);
-      }
-      _matches = await widget.getMatches(widget.tournament.id);
+  Future<void> _loadMatches({bool showSpinner = true}) async {
+    if (showSpinner) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
     } else {
-      _matches = loaded;
+      _loadError = null;
     }
-    if (mounted) {
-      setState(() => _isLoading = false);
-    }
-  }
 
-  List<BracketMatch> _defaultMatchesForTournament() {
-    final tId = widget.tournament.id;
-    if (_isSwiss) {
-      return [
-        BracketMatch(
-          id: '${tId}_m1',
-          tournamentId: tId,
-          roundLabel: 'Round 4',
-          playerA: 'Raka Pratama',
-          playerB: 'Dimas Arya',
-          scoreA: 0,
-          scoreB: 0,
-          isFinished: false,
-        ),
-        BracketMatch(
-          id: '${tId}_m2',
-          tournamentId: tId,
-          roundLabel: 'Round 4',
-          playerA: 'Nadia Putri',
-          playerB: 'Kevin Santoso',
-          scoreA: 1,
-          scoreB: 0,
-          isFinished: false,
-        ),
-      ];
+    try {
+      final loaded = await widget.getMatches(widget.tournament.id);
+      if (!mounted) return;
+      setState(() {
+        _matches = loaded;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = e;
+        _isLoading = false;
+      });
     }
-    return [
-      BracketMatch(
-        id: '${tId}_m1',
-        tournamentId: tId,
-        roundLabel: 'Semifinal 1',
-        playerA: 'Tim Garuda',
-        playerB: 'Tim Rajawali',
-        scoreA: 2,
-        scoreB: 1,
-        isFinished: true,
-      ),
-      BracketMatch(
-        id: '${tId}_m2',
-        tournamentId: tId,
-        roundLabel: 'Semifinal 2',
-        playerA: 'Tim Elang',
-        playerB: 'Tim Macan',
-        scoreA: 0,
-        scoreB: 0,
-        isFinished: false,
-      ),
-    ];
   }
 
   String _statusLabel(BracketMatch match) {
@@ -279,6 +260,7 @@ class _BracketPageState extends State<BracketPage> {
   }
 
   Future<void> _editMatchScore(BracketMatch match) async {
+    if (_isMutating) return;
     final scoreAController = TextEditingController(
       text: match.scoreA.toString(),
     );
@@ -351,8 +333,22 @@ class _BracketPageState extends State<BracketPage> {
         isFinished: finished,
       );
 
-      await widget.updateMatch(updated);
-      await _loadMatches();
+      setState(() => _isMutating = true);
+      try {
+        await widget.updateMatch(updated);
+        await _loadMatches(showSpinner: false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Skor pertandingan diperbarui.')),
+          );
+        }
+      } catch (e) {
+        _showErrorSnackBar('Gagal menyimpan skor', e);
+      } finally {
+        if (mounted) {
+          setState(() => _isMutating = false);
+        }
+      }
     }
 
     scoreAController.dispose();
@@ -360,6 +356,7 @@ class _BracketPageState extends State<BracketPage> {
   }
 
   Future<void> _addMatchDialog() async {
+    if (_isMutating) return;
     final roundController = TextEditingController(
       text: _isSwiss ? 'Round 5' : 'Final',
     );
@@ -423,8 +420,23 @@ class _BracketPageState extends State<BracketPage> {
           playerA: nameA,
           playerB: nameB,
         );
-        await widget.addMatch(newMatch);
-        await _loadMatches();
+
+        setState(() => _isMutating = true);
+        try {
+          await widget.addMatch(newMatch);
+          await _loadMatches(showSpinner: false);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Pertandingan ditambahkan.')),
+            );
+          }
+        } catch (e) {
+          _showErrorSnackBar('Gagal menambah pertandingan', e);
+        } finally {
+          if (mounted) {
+            setState(() => _isMutating = false);
+          }
+        }
       }
     }
 
@@ -434,6 +446,7 @@ class _BracketPageState extends State<BracketPage> {
   }
 
   Future<void> _deleteMatch(BracketMatch match) async {
+    if (_isMutating) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -455,15 +468,279 @@ class _BracketPageState extends State<BracketPage> {
     );
 
     if (confirmed == true && mounted) {
-      await widget.deleteMatch(match.id);
-      await _loadMatches();
+      setState(() => _isMutating = true);
+      try {
+        await widget.deleteMatch(match.id);
+        await _loadMatches(showSpinner: false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Pertandingan dihapus.')),
+          );
+        }
+      } catch (e) {
+        _showErrorSnackBar('Gagal menghapus pertandingan', e);
+      } finally {
+        if (mounted) {
+          setState(() => _isMutating = false);
+        }
+      }
     }
+  }
+
+  Widget _buildBracketTab() {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_loadError != null && _matches.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.wifi_off, size: 40, color: Colors.grey),
+              const SizedBox(height: 12),
+              Text(
+                'Gagal memuat pertandingan: $_loadError',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _loadMatches,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Coba Lagi'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final standings = _calculateStandingsUsecase(_matches);
+
+    return RefreshIndicator(
+      onRefresh: () => _loadMatches(showSpinner: false),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  'Format: ${widget.tournament.format}',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _isMutating ? null : _addMatchDialog,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Match'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Tap pertandingan untuk mengubah skor atau status.',
+            style: TextStyle(fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 40,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _statusFilters.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final filter = _statusFilters[index];
+                final selected = _selectedStatusFilter == filter;
+                return ChoiceChip(
+                  label: Text(filter),
+                  selected: selected,
+                  onSelected: (_) {
+                    setState(() {
+                      _selectedStatusFilter = filter;
+                    });
+                  },
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 40,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _availableRounds.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final round = _availableRounds[index];
+                final activeRound =
+                    _availableRounds.contains(_selectedRoundFilter)
+                    ? _selectedRoundFilter
+                    : 'Semua Ronde';
+                final selected = activeRound == round;
+                return ChoiceChip(
+                  label: Text(round),
+                  selected: selected,
+                  onSelected: (_) {
+                    setState(() {
+                      _selectedRoundFilter = round;
+                    });
+                  },
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: _isSwiss
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Klasemen Poin Swiss',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 8),
+                        ...standings.map((entry) {
+                          final diffPrefix = entry.scoreDiff > 0 ? '+' : '';
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              children: [
+                                Expanded(child: Text(entry.player)),
+                                Text(
+                                  '${entry.wins}W • $diffPrefix${entry.scoreDiff}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Text(
+                                  '${entry.points} pts',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Alur Gugur (Single Elimination)',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 8),
+                        ..._matches.map((match) {
+                          final winnerText = !match.isFinished
+                              ? 'Menunggu hasil'
+                              : match.scoreA > match.scoreB
+                              ? '${match.playerA} lolos'
+                              : match.scoreB > match.scoreA
+                              ? '${match.playerB} lolos'
+                              : 'Seri';
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${match.roundLabel}: ${match.playerA} vs ${match.playerB}',
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  winnerText,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: match.isFinished
+                                        ? Colors.indigo
+                                        : Colors.grey,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_nextRoundButtonLabel != null) ...[
+            FilledButton.icon(
+              onPressed: _isMutating ? null : _generateNextKnockoutRound,
+              icon: const Icon(Icons.emoji_events),
+              label: Text(_nextRoundButtonLabel!),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (_filteredMatches.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Text('Tidak ada pertandingan yang cocok dengan filter.'),
+              ),
+            )
+          else
+            ..._filteredMatches.map((match) {
+              final winner = _winnerLabel(match);
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: ListTile(
+                  leading: Icon(
+                    match.isFinished
+                        ? Icons.check_circle_outline
+                        : (_isSwiss
+                              ? Icons.grid_view_outlined
+                              : Icons.emoji_events_outlined),
+                  ),
+                  title: Text('${match.playerA} vs ${match.playerB}'),
+                  subtitle: Text(
+                    [
+                      '${match.roundLabel} • Skor: ${match.scoreA} - ${match.scoreB}',
+                      ?winner,
+                    ].join('\n'),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_statusLabel(match)),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.edit, size: 18),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                        tooltip: 'Hapus pertandingan',
+                        onPressed: _isMutating
+                            ? null
+                            : () => _deleteMatch(match),
+                      ),
+                    ],
+                  ),
+                  onTap: _isMutating ? null : () => _editMatchScore(match),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final tournament = widget.tournament;
-    final standings = _calculateStandingsUsecase(_matches);
 
     return DefaultTabController(
       length: 3,
@@ -492,237 +769,7 @@ class _BracketPageState extends State<BracketPage> {
         body: TabBarView(
           children: [
             // Tab 1: Bagan interaktif
-            _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Format: ${tournament.format}',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                          ),
-                          TextButton.icon(
-                            onPressed: _addMatchDialog,
-                            icon: const Icon(Icons.add, size: 18),
-                            label: const Text('Match'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Tap pertandingan untuk mengubah skor atau status.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 40,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _statusFilters.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 8),
-                          itemBuilder: (context, index) {
-                            final filter = _statusFilters[index];
-                            final selected = _selectedStatusFilter == filter;
-                            return ChoiceChip(
-                              label: Text(filter),
-                              selected: selected,
-                              onSelected: (_) {
-                                setState(() {
-                                  _selectedStatusFilter = filter;
-                                });
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 40,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _availableRounds.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 8),
-                          itemBuilder: (context, index) {
-                            final round = _availableRounds[index];
-                            final activeRound =
-                                _availableRounds.contains(_selectedRoundFilter)
-                                ? _selectedRoundFilter
-                                : 'Semua Ronde';
-                            final selected = activeRound == round;
-                            return ChoiceChip(
-                              label: Text(round),
-                              selected: selected,
-                              onSelected: (_) {
-                                setState(() {
-                                  _selectedRoundFilter = round;
-                                });
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: _isSwiss
-                              ? Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Klasemen Poin Swiss',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    ...standings.map((entry) {
-                                      final diffPrefix = entry.scoreDiff > 0
-                                          ? '+'
-                                          : '';
-                                      return Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 3,
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Expanded(child: Text(entry.player)),
-                                            Text(
-                                              '${entry.wins}W • $diffPrefix${entry.scoreDiff}',
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                color: Colors.grey,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Text(
-                                              '${entry.points} pts',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }),
-                                  ],
-                                )
-                              : Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Alur Gugur (Single Elimination)',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    ..._matches.map((match) {
-                                      final winnerText = !match.isFinished
-                                          ? 'Menunggu hasil'
-                                          : match.scoreA > match.scoreB
-                                          ? '${match.playerA} lolos'
-                                          : match.scoreB > match.scoreA
-                                          ? '${match.playerB} lolos'
-                                          : 'Seri';
-                                      return Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 3,
-                                        ),
-                                        child: Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                '${match.roundLabel}: ${match.playerA} vs ${match.playerB}',
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              winnerText,
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                color: match.isFinished
-                                                    ? Colors.indigo
-                                                    : Colors.grey,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }),
-                                  ],
-                                ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (_nextRoundButtonLabel != null) ...[
-                        FilledButton.icon(
-                          onPressed: _generateNextKnockoutRound,
-                          icon: const Icon(Icons.emoji_events),
-                          label: Text(_nextRoundButtonLabel!),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (_filteredMatches.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 16),
-                          child: Center(
-                            child: Text(
-                              'Tidak ada pertandingan yang cocok dengan filter.',
-                            ),
-                          ),
-                        )
-                      else
-                        ..._filteredMatches.map((match) {
-                          final winner = _winnerLabel(match);
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            child: ListTile(
-                              leading: Icon(
-                                match.isFinished
-                                    ? Icons.check_circle_outline
-                                    : (_isSwiss
-                                          ? Icons.grid_view_outlined
-                                          : Icons.emoji_events_outlined),
-                              ),
-                              title: Text(
-                                '${match.playerA} vs ${match.playerB}',
-                              ),
-                              subtitle: Text(
-                                [
-                                  '${match.roundLabel} • Skor: ${match.scoreA} - ${match.scoreB}',
-                                  ?winner,
-                                ].join('\n'),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(_statusLabel(match)),
-                                  const SizedBox(width: 4),
-                                  const Icon(Icons.edit, size: 18),
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.delete_outline,
-                                      size: 20,
-                                    ),
-                                    tooltip: 'Hapus pertandingan',
-                                    onPressed: () => _deleteMatch(match),
-                                  ),
-                                ],
-                              ),
-                              onTap: () => _editMatchScore(match),
-                            ),
-                          );
-                        }),
-                    ],
-                  ),
+            _buildBracketTab(),
 
             // Tab 2: Jadwal
             Padding(
