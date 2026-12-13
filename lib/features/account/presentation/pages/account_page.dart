@@ -66,12 +66,12 @@ class _AccountPageState extends State<AccountPage> {
     }
 
     final success = _isRegisterMode
-        ? await widget.authController.register(
+        ? await widget.authController.signUp(
             name: name,
             email: email,
             password: password,
           )
-        : await widget.authController.login(email: email, password: password);
+        : await widget.authController.signIn(email: email, password: password);
 
     if (!mounted) return;
     if (success) {

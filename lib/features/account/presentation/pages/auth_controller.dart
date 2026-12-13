@@ -5,14 +5,10 @@ import '../../domain/usecases/login_user.dart';
 import '../../domain/usecases/register_user.dart';
 
 class AuthController extends ChangeNotifier {
-  final LoginUser _loginUser;
-  final RegisterUser _registerUser;
+  final LoginUser loginUser;
+  final RegisterUser registerUser;
 
-  AuthController({
-    required LoginUser loginUser,
-    required RegisterUser registerUser,
-  }) : _loginUser = loginUser,
-       _registerUser = registerUser;
+  AuthController({required this.loginUser, required this.registerUser});
 
   User? _currentUser;
   bool _isLoading = false;
@@ -23,13 +19,13 @@ class AuthController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
-  Future<bool> login({required String email, required String password}) async {
+  Future<bool> signIn({required String email, required String password}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final user = await _loginUser(email: email, password: password);
+      final user = await loginUser(email: email, password: password);
       _currentUser = user;
       _isLoading = false;
       notifyListeners();
@@ -42,7 +38,7 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<bool> register({
+  Future<bool> signUp({
     required String name,
     required String email,
     required String password,
@@ -52,7 +48,7 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final user = await _registerUser(
+      final user = await registerUser(
         name: name,
         email: email,
         password: password,
