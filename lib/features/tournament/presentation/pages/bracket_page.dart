@@ -34,6 +34,7 @@ class _BracketPageState extends State<BracketPage> {
   List<BracketMatch> _matches = [];
   bool _isLoading = true;
   bool _isMutating = false;
+  bool _isOrganizerMode = true;
   Object? _loadError;
   String _selectedStatusFilter = 'Semua';
   final List<String> _statusFilters = const ['Semua', 'Live', 'Selesai'];
@@ -101,12 +102,12 @@ class _BracketPageState extends State<BracketPage> {
       _matches.any((m) => m.roundLabel.trim().toLowerCase() == 'final');
 
   bool get _canGenerateSemifinals {
-    if (_isSwiss) return false;
+    if (_isSwiss || !_isOrganizerMode) return false;
     return !_hasSemifinalMatches && _quarterfinalWinners.length >= 4;
   }
 
   bool get _canGenerateFinal {
-    if (_isSwiss) return false;
+    if (_isSwiss || !_isOrganizerMode) return false;
     return !_hasFinalMatch && _semifinalWinners.length >= 2;
   }
 
@@ -130,7 +131,20 @@ class _BracketPageState extends State<BracketPage> {
     );
   }
 
+  void _showViewerModeNotice() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Aktifkan Mode Panitia untuk mengubah pertandingan.'),
+      ),
+    );
+  }
+
   Future<void> _generateNextKnockoutRound() async {
+    if (!_isOrganizerMode) {
+      _showViewerModeNotice();
+      return;
+    }
     if (_isMutating) return;
     final baseId =
         '${widget.tournament.id}_${DateTime.now().millisecondsSinceEpoch}';
@@ -260,6 +274,10 @@ class _BracketPageState extends State<BracketPage> {
   }
 
   Future<void> _editMatchScore(BracketMatch match) async {
+    if (!_isOrganizerMode) {
+      _showViewerModeNotice();
+      return;
+    }
     if (_isMutating) return;
     final scoreAController = TextEditingController(
       text: match.scoreA.toString(),
@@ -356,6 +374,10 @@ class _BracketPageState extends State<BracketPage> {
   }
 
   Future<void> _addMatchDialog() async {
+    if (!_isOrganizerMode) {
+      _showViewerModeNotice();
+      return;
+    }
     if (_isMutating) return;
     final roundController = TextEditingController(
       text: _isSwiss ? 'Round 5' : 'Final',
@@ -446,6 +468,10 @@ class _BracketPageState extends State<BracketPage> {
   }
 
   Future<void> _deleteMatch(BracketMatch match) async {
+    if (!_isOrganizerMode) {
+      _showViewerModeNotice();
+      return;
+    }
     if (_isMutating) return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -534,17 +560,20 @@ class _BracketPageState extends State<BracketPage> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-              TextButton.icon(
-                onPressed: _isMutating ? null : _addMatchDialog,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Match'),
-              ),
+              if (_isOrganizerMode)
+                TextButton.icon(
+                  onPressed: _isMutating ? null : _addMatchDialog,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Match'),
+                ),
             ],
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Tap pertandingan untuk mengubah skor atau status.',
-            style: TextStyle(fontSize: 12),
+          Text(
+            _isOrganizerMode
+                ? 'Mode Panitia aktif: tap pertandingan untuk mengubah skor atau status.'
+                : 'Mode Penonton: tampilan hanya baca (aktifkan Mode Panitia untuk mengedit).',
+            style: const TextStyle(fontSize: 12),
           ),
           const SizedBox(height: 12),
           SizedBox(
@@ -718,15 +747,17 @@ class _BracketPageState extends State<BracketPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(_statusLabel(match)),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.edit, size: 18),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline, size: 20),
-                        tooltip: 'Hapus pertandingan',
-                        onPressed: _isMutating
-                            ? null
-                            : () => _deleteMatch(match),
-                      ),
+                      if (_isOrganizerMode) ...[
+                        const SizedBox(width: 4),
+                        const Icon(Icons.edit, size: 18),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 20),
+                          tooltip: 'Hapus pertandingan',
+                          onPressed: _isMutating
+                              ? null
+                              : () => _deleteMatch(match),
+                        ),
+                      ],
                     ],
                   ),
                   onTap: _isMutating ? null : () => _editMatchScore(match),
@@ -748,6 +779,20 @@ class _BracketPageState extends State<BracketPage> {
         appBar: AppBar(
           title: Text(tournament.name),
           actions: [
+            TextButton.icon(
+              onPressed: () {
+                setState(() {
+                  _isOrganizerMode = !_isOrganizerMode;
+                });
+              },
+              icon: Icon(
+                _isOrganizerMode
+                    ? Icons.admin_panel_settings
+                    : Icons.visibility,
+                size: 18,
+              ),
+              label: Text(_isOrganizerMode ? 'Panitia' : 'Penonton'),
+            ),
             if (tournament.isLive)
               Padding(
                 padding: const EdgeInsets.only(right: 12),

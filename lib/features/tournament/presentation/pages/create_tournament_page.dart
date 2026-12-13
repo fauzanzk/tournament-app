@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/entities/tournament.dart';
-import '../../domain/usecases/create_tournament.dart';
+import '../../domain/usecases/add_tournament.dart';
 
 class CreateTournamentPage extends StatefulWidget {
-  final CreateTournament createTournament;
+  final AddTournament addTournament;
 
-  const CreateTournamentPage({super.key, required this.createTournament});
+  const CreateTournamentPage({super.key, required this.addTournament});
 
   @override
   State<CreateTournamentPage> createState() => _CreateTournamentPageState();
@@ -57,11 +57,23 @@ class _CreateTournamentPageState extends State<CreateTournamentPage> {
           : _detailController.text.trim(),
     );
 
-    await widget.createTournament(newTournament);
-
-    if (!mounted) return;
-    setState(() => _isSaving = false);
-    Navigator.pop(context, true);
+    try {
+      await widget.addTournament(newTournament);
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menyimpan turnamen: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
   }
 
   @override

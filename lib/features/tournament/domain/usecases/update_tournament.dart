@@ -3,10 +3,8 @@ import '../repositories/tournament_repository.dart';
 
 class UpdateTournament {
   final TournamentRepository repository;
+  UpdateTournament(this.repository);
 
-  const UpdateTournament(this.repository);
-
-  Future<void> call(Tournament tournament) {
-    return repository.updateTournament(tournament);
-  }
+  Future<void> call(Tournament tournament) =>
+      repository.updateTournament(tournament);
 }
