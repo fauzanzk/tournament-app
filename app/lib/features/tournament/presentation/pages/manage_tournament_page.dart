@@ -72,6 +72,222 @@ class _ManageTournamentPageState extends State<ManageTournamentPage> {
     super.dispose();
   }
 
+  int _extractRoundNumber(String roundLabel) {
+    final regex = RegExp(r'(?:round|babak)\s*(\d+)', caseSensitive: false);
+    final match = regex.firstMatch(roundLabel);
+    return int.tryParse(match?.group(1) ?? '') ?? 1;
+  }
+
+  int get _nextRoundNumber {
+    int maxRound = 0;
+    for (final m in _matches) {
+      final n = _extractRoundNumber(m.roundLabel);
+      if (n > maxRound) maxRound = n;
+    }
+    return maxRound + 1;
+  }
+
+  DateTime? get _latestScheduledTime {
+    if (_matches.isEmpty) return null;
+    final timeRegex = RegExp(r'\((\d{1,2})/(\d{1,2})\s+(\d{2}):(\d{2})\)');
+    DateTime? latest;
+
+    for (final m in _matches) {
+      final match = timeRegex.firstMatch(m.roundLabel);
+      if (match != null) {
+        final day = int.tryParse(match.group(1) ?? '');
+        final month = int.tryParse(match.group(2) ?? '');
+        final hour = int.tryParse(match.group(3) ?? '');
+        final minute = int.tryParse(match.group(4) ?? '');
+        if (day != null && month != null && hour != null && minute != null) {
+          var year = _startTime.year;
+          if (month < _startTime.month) {
+            year += 1;
+          }
+          final candidate = DateTime(year, month, day, hour, minute);
+          if (latest == null || candidate.isAfter(latest)) {
+            latest = candidate;
+          }
+        }
+      }
+    }
+
+    if (latest == null) return null;
+    return latest.add(Duration(minutes: _matchDurationMinutes + _breakMinutes));
+  }
+
+  List<String> _computeTopThree() {
+    final finishedMatches = _matches.where((m) => m.isFinished).toList();
+    if (finishedMatches.isEmpty) return [];
+
+    if (_isSwiss) {
+      final points = <String, int>{};
+      final diff = <String, int>{};
+      final scored = <String, int>{};
+
+      void ensurePlayer(String name) {
+        final key = name.trim();
+        if (key.isEmpty || key.toUpperCase() == 'BYE') return;
+        points.putIfAbsent(key, () => 0);
+        diff.putIfAbsent(key, () => 0);
+        scored.putIfAbsent(key, () => 0);
+      }
+
+      for (final p in _participants) {
+        ensurePlayer(p.name);
+      }
+
+      for (final m in finishedMatches) {
+        final a = m.playerA.trim();
+        final b = m.playerB.trim();
+        final isBye = b.toUpperCase() == 'BYE';
+        ensurePlayer(a);
+        if (!isBye) ensurePlayer(b);
+
+        if (isBye) {
+          if (points.containsKey(a)) points[a] = points[a]! + 1;
+          continue;
+        }
+
+        if (scored.containsKey(a)) scored[a] = scored[a]! + m.scoreA;
+        if (scored.containsKey(b)) scored[b] = scored[b]! + m.scoreB;
+        if (diff.containsKey(a)) diff[a] = diff[a]! + (m.scoreA - m.scoreB);
+        if (diff.containsKey(b)) diff[b] = diff[b]! + (m.scoreB - m.scoreA);
+
+        if (m.scoreA > m.scoreB) {
+          if (points.containsKey(a)) points[a] = points[a]! + 3;
+        } else if (m.scoreB > m.scoreA) {
+          if (points.containsKey(b)) points[b] = points[b]! + 3;
+        } else {
+          if (points.containsKey(a)) points[a] = points[a]! + 1;
+          if (points.containsKey(b)) points[b] = points[b]! + 1;
+        }
+      }
+
+      final ranked = points.keys.toList()
+        ..sort((x, y) {
+          final byPts = (points[y] ?? 0).compareTo(points[x] ?? 0);
+          if (byPts != 0) return byPts;
+          final byDiff = (diff[y] ?? 0).compareTo(diff[x] ?? 0);
+          if (byDiff != 0) return byDiff;
+          return (scored[y] ?? 0).compareTo(scored[x] ?? 0);
+        });
+
+      return ranked.take(3).toList();
+    }
+
+    int maxFinishedRound = 0;
+    for (final m in finishedMatches) {
+      final r = _extractRoundNumber(m.roundLabel);
+      if (r > maxFinishedRound) maxFinishedRound = r;
+    }
+    if (maxFinishedRound == 0) return [];
+
+    final finalRoundMatches = finishedMatches
+        .where((m) => _extractRoundNumber(m.roundLabel) == maxFinishedRound)
+        .toList();
+
+    final podium = <String>[];
+    if (finalRoundMatches.isNotEmpty) {
+      final topMatch = finalRoundMatches.last;
+      final a = topMatch.playerA.trim();
+      final b = topMatch.playerB.trim();
+      final isBye = b.toUpperCase() == 'BYE';
+
+      if (isBye) {
+        if (a.isNotEmpty) podium.add(a);
+      } else if (topMatch.scoreA >= topMatch.scoreB) {
+        if (a.isNotEmpty) podium.add(a);
+        if (b.isNotEmpty && b.toUpperCase() != 'BYE') podium.add(b);
+      } else {
+        if (b.isNotEmpty && b.toUpperCase() != 'BYE') podium.add(b);
+        if (a.isNotEmpty) podium.add(a);
+      }
+    }
+
+    if (podium.length < 3 && maxFinishedRound > 1) {
+      final prevMatches = finishedMatches
+          .where(
+            (m) => _extractRoundNumber(m.roundLabel) == maxFinishedRound - 1,
+          )
+          .toList();
+      for (final pm in prevMatches) {
+        final a = pm.playerA.trim();
+        final b = pm.playerB.trim();
+        if (b.toUpperCase() == 'BYE') continue;
+        final loser = pm.scoreA >= pm.scoreB ? b : a;
+        if (loser.isNotEmpty && !podium.contains(loser)) {
+          podium.add(loser);
+          if (podium.length == 3) break;
+        }
+      }
+    }
+
+    return podium;
+  }
+
+  Widget _buildPodiumCard(BuildContext context) {
+    final topThree = _computeTopThree();
+    if (topThree.isEmpty) return const SizedBox.shrink();
+
+    final colorScheme = Theme.of(context).colorScheme;
+    const medals = ['🥇 Juara 1', '🥈 Juara 2', '🥉 Juara 3'];
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.emoji_events, size: 18, color: colorScheme.primary),
+                const SizedBox(width: 6),
+                Text(
+                  'Peringkat Teratas (1 - 3)',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const Divider(height: 16),
+            ...List.generate(topThree.length, (index) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      medals[index],
+                      style: const TextStyle(fontWeight: FontWeight.w500),
+                    ),
+                    Text(
+                      topThree[index],
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: index == 0
+                            ? colorScheme.primary
+                            : colorScheme.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showMessage(String message, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -242,9 +458,98 @@ class _ManageTournamentPageState extends State<ManageTournamentPage> {
     return '${dt.day}/${dt.month} $hh:$mm';
   }
 
-  Future<void> _generateMatchesAndSchedule() async {
+  Future<bool?> _askReplaceOrAppendExistingMatches(int upcomingRound) async {
+    final finishedCount = _matches.where((m) => m.isFinished).length;
+    final firstChoice = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pertandingan Sudah Ada'),
+        content: Text(
+          'Saat ini sudah ada ${_matches.length} pertandingan ($finishedCount selesai). '
+          'Tambahkan jadwal Ronde $upcomingRound, atau ganti semua jadwal dan mulai ulang dari Ronde 1?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, null),
+            child: const Text('Batal'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Ganti Jadwal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('Tambah Ronde $upcomingRound'),
+          ),
+        ],
+      ),
+    );
+
+    if (firstChoice != false || !mounted) return firstChoice;
+
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Konfirmasi Ganti Jadwal'),
+        content: Text(
+          'Semua ${_matches.length} pertandingan sebelumnya akan dihapus dan jadwal akan diulang dari Ronde 1. Lanjutkan?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, null),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Ya, Hapus & Mulai Ronde 1'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _generateMatchesAndSchedule({int? targetRound}) async {
     if (_isMutating) return;
-    if (_participants.length < 2) {
+
+    var roundNum = targetRound ?? 1;
+    final history = _matches
+        .map(
+          (m) => MatchHistoryRecord(
+            roundNumber: _extractRoundNumber(m.roundLabel),
+            playerA: m.playerA,
+            playerB: m.playerB,
+            scoreA: m.scoreA,
+            scoreB: m.scoreB,
+            isFinished: m.isFinished,
+          ),
+        )
+        .toList();
+
+    if (!_isSwiss && roundNum > 1) {
+      final unfinished = _matches.where((m) => !m.isFinished).length;
+      if (unfinished > 0) {
+        _showMessage(
+          'Selesaikan dulu $unfinished pertandingan pada babak sebelumnya sebelum membuat babak lanjutan.',
+          isError: true,
+        );
+        return;
+      }
+    }
+
+    bool appendExisting = true;
+    if (_matches.isNotEmpty) {
+      final decision = await _askReplaceOrAppendExistingMatches(roundNum);
+      if (decision == null || !mounted) return;
+      appendExisting = decision;
+      if (!appendExisting) {
+        roundNum = 1;
+      }
+    }
+
+    final participantNames = _participants.map((p) => p.name).toList();
+    final isKnockoutNextRound = !_isSwiss && roundNum > 1;
+    if (!isKnockoutNextRound && participantNames.length < 2) {
       _showMessage(
         'Tambahkan minimal 2 peserta untuk mengacak pertandingan dan jadwal.',
         isError: true,
@@ -252,38 +557,66 @@ class _ManageTournamentPageState extends State<ManageTournamentPage> {
       return;
     }
 
-    final participantNames = _participants.map((p) => p.name).toList();
+    final effectiveStartTime = (appendExisting && roundNum > 1)
+        ? (_latestScheduledTime ?? _startTime)
+        : _startTime;
+
+    if (appendExisting && roundNum > 1 && _latestScheduledTime != null) {
+      setState(() => _startTime = effectiveStartTime);
+    }
 
     final drafts = _generateScheduleUsecase(
       participants: participantNames,
       format: widget.tournament.format,
-      startTime: _startTime,
+      startTime: effectiveStartTime,
+      roundNumber: roundNum,
       matchDurationMinutes: _matchDurationMinutes,
       breakMinutes: _breakMinutes,
       courts: _courts,
+      previousMatches: appendExisting ? history : const [],
     );
 
-    if (drafts.isEmpty) return;
+    if (drafts.isEmpty) {
+      _showMessage(
+        'Tidak cukup peserta atau pemenang ronde sebelumnya untuk membuat jadwal baru.',
+        isError: true,
+      );
+      return;
+    }
 
     final baseId =
         '${widget.tournament.id}_${DateTime.now().millisecondsSinceEpoch}';
 
     setState(() => _isMutating = true);
     try {
+      if (!appendExisting) {
+        for (final existing in List<BracketMatch>.from(_matches)) {
+          await widget.deleteMatch(existing.id);
+        }
+      }
+
       for (final draft in drafts) {
-        final roundText = _isSwiss
-            ? 'Round ${draft.roundNumber} #${draft.matchOrder} • Court ${draft.court} (${_formatSlot(draft.scheduledAt)})'
-            : 'Babak 1 #${draft.matchOrder} • Court ${draft.court} (${_formatSlot(draft.scheduledAt)})';
+        final isBye = draft.playerB.trim().toUpperCase() == 'BYE';
+        // <-- TARUH DI SINI: deteksi apakah ini laga Perebutan Juara 3 -->
+        final isThirdPlaceMatch =
+            !_isSwiss && !isBye && roundNum > 2 && draft.matchOrder > 1;
+        final basePrefix = _isSwiss
+            ? 'Round ${draft.roundNumber} #${draft.matchOrder}'
+            : 'Babak ${draft.roundNumber} #${draft.matchOrder}';
+        final titleSuffix = isThirdPlaceMatch ? ' (Perebutan Juara 3)' : '';
+        final roundText = isBye
+            ? '$basePrefix • BYE (Lolos Otomatis)'
+            : '$basePrefix$titleSuffix • Court ${draft.court} (${_formatSlot(draft.scheduledAt)})';
 
         final match = BracketMatch(
-          id: '${baseId}_m${draft.matchOrder}',
+          id: '${baseId}_r${draft.roundNumber}_m${draft.matchOrder}',
           tournamentId: widget.tournament.id,
           roundLabel: roundText,
           playerA: draft.playerA,
           playerB: draft.playerB,
           scoreA: 0,
           scoreB: 0,
-          isFinished: draft.playerB == 'BYE',
+          isFinished: isBye,
         );
 
         await widget.addMatch(match);
@@ -291,7 +624,7 @@ class _ManageTournamentPageState extends State<ManageTournamentPage> {
 
       await _loadMatches(showSpinner: false);
       _showMessage(
-        '${drafts.length} pertandingan & jadwal otomatis berhasil dibuat.',
+        '${drafts.length} pertandingan (Ronde $roundNum) berhasil dibuat.',
       );
     } catch (e) {
       _showMessage('Gagal membuat jadwal otomatis: $e', isError: true);
@@ -416,6 +749,8 @@ class _ManageTournamentPageState extends State<ManageTournamentPage> {
 
   @override
   Widget build(BuildContext context) {
+    final nextRound = _nextRoundNumber;
+
     return Scaffold(
       appBar: AppBar(
         title: Text('Kelola: ${widget.tournament.name}'),
@@ -564,15 +899,32 @@ class _ManageTournamentPageState extends State<ManageTournamentPage> {
                     FilledButton.icon(
                       onPressed: _isMutating
                           ? null
-                          : _generateMatchesAndSchedule,
+                          : () => _generateMatchesAndSchedule(targetRound: 1),
                       icon: const Icon(Icons.shuffle),
                       label: const Text('Acak Lawan & Generate Jadwal'),
                     ),
+                    if (_matches.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _isMutating
+                            ? null
+                            : () => _generateMatchesAndSchedule(
+                                targetRound: nextRound,
+                              ),
+                        icon: const Icon(Icons.skip_next),
+                        label: Text(
+                          _isSwiss
+                              ? 'Buat Round $nextRound (Swiss)'
+                              : 'Buat Babak $nextRound (Pemenang)',
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 12),
+            _buildPodiumCard(context),
             Text(
               'Daftar Pertandingan (${_matches.length})',
               style: Theme.of(context).textTheme.titleMedium,

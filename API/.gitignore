@@ -1,0 +1,27 @@
+# Dependensi
+node_modules/
+
+# File environment & rahasia
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Output build & log umum
+dist/
+build/
+coverage/
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# File sistem & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
