@@ -1,27 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/entities/tournament.dart';
-import '../../domain/usecases/add_match.dart';
-import '../../domain/usecases/delete_match.dart';
 import '../../domain/usecases/get_matches.dart';
 import '../../domain/usecases/get_tournaments.dart';
-import '../../domain/usecases/update_match.dart';
 import 'bracket_page.dart';
 
 class ExplorePage extends StatefulWidget {
   final GetTournaments getTournaments;
   final GetMatches getMatches;
-  final AddMatch addMatch;
-  final UpdateMatch updateMatch;
-  final DeleteMatch deleteMatch;
 
   const ExplorePage({
     super.key,
     required this.getTournaments,
     required this.getMatches,
-    required this.addMatch,
-    required this.updateMatch,
-    required this.deleteMatch,
   });
 
   @override
@@ -133,9 +124,6 @@ class _ExplorePageState extends State<ExplorePage> {
                               builder: (_) => BracketPage(
                                 tournament: item,
                                 getMatches: widget.getMatches,
-                                addMatch: widget.addMatch,
-                                updateMatch: widget.updateMatch,
-                                deleteMatch: widget.deleteMatch,
                               ),
                             ),
                           );

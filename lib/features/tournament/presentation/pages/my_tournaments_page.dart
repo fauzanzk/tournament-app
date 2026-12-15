@@ -1,20 +1,42 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/entities/tournament.dart';
+import '../../domain/usecases/add_match.dart';
+import '../../domain/usecases/add_participants.dart';
+import '../../domain/usecases/delete_match.dart';
+import '../../domain/usecases/delete_participant.dart';
 import '../../domain/usecases/delete_tournament.dart';
+import '../../domain/usecases/get_matches.dart';
+import '../../domain/usecases/get_participants.dart';
 import '../../domain/usecases/get_tournaments.dart';
+import '../../domain/usecases/update_match.dart';
 import '../../domain/usecases/update_tournament.dart';
+import 'manage_tournament_page.dart';
 
 class MyTournamentsPage extends StatefulWidget {
   final GetTournaments getTournaments;
   final UpdateTournament updateTournament;
   final DeleteTournament deleteTournament;
+  final GetMatches getMatches;
+  final AddMatch addMatch;
+  final UpdateMatch updateMatch;
+  final DeleteMatch deleteMatch;
+  final GetParticipants getParticipants;
+  final AddParticipants addParticipants;
+  final DeleteParticipant deleteParticipant;
 
   const MyTournamentsPage({
     super.key,
     required this.getTournaments,
     required this.updateTournament,
     required this.deleteTournament,
+    required this.getMatches,
+    required this.addMatch,
+    required this.updateMatch,
+    required this.deleteMatch,
+    required this.getParticipants,
+    required this.addParticipants,
+    required this.deleteParticipant,
   });
 
   @override
@@ -22,6 +44,27 @@ class MyTournamentsPage extends StatefulWidget {
 }
 
 class _MyTournamentsPageState extends State<MyTournamentsPage> {
+  Future<void> _openManagePage(Tournament item) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ManageTournamentPage(
+          tournament: item,
+          getMatches: widget.getMatches,
+          addMatch: widget.addMatch,
+          updateMatch: widget.updateMatch,
+          deleteMatch: widget.deleteMatch,
+          getParticipants: widget.getParticipants,
+          addParticipants: widget.addParticipants,
+          deleteParticipant: widget.deleteParticipant,
+        ),
+      ),
+    );
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   Future<void> _openEditDialog(Tournament item) async {
     final nameController = TextEditingController(text: item.name);
     final scheduleController = TextEditingController(text: item.scheduleInfo);
@@ -189,14 +232,16 @@ class _MyTournamentsPageState extends State<MyTournamentsPage> {
                 child: ListTile(
                   title: Text(item.name),
                   subtitle: Text(
-                    '${item.category} • ${item.format} • ${item.isLive ? 'LIVE' : 'Offline'}',
+                    '${item.category} • ${item.format} • ${item.isLive ? 'LIVE' : 'Offline'}\nTap untuk kelola peserta & jadwal',
                   ),
+                  isThreeLine: true,
+                  onTap: () => _openManagePage(item),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
                         icon: const Icon(Icons.edit_outlined),
-                        tooltip: 'Edit',
+                        tooltip: 'Edit Info',
                         onPressed: () => _openEditDialog(item),
                       ),
                       IconButton(

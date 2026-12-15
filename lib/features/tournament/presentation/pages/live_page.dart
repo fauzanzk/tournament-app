@@ -1,27 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/entities/tournament.dart';
-import '../../domain/usecases/add_match.dart';
-import '../../domain/usecases/delete_match.dart';
 import '../../domain/usecases/get_matches.dart';
 import '../../domain/usecases/get_tournaments.dart';
-import '../../domain/usecases/update_match.dart';
 import 'bracket_page.dart';
 
 class LivePage extends StatelessWidget {
   final GetTournaments getTournaments;
   final GetMatches getMatches;
-  final AddMatch addMatch;
-  final UpdateMatch updateMatch;
-  final DeleteMatch deleteMatch;
 
   const LivePage({
     super.key,
     required this.getTournaments,
     required this.getMatches,
-    required this.addMatch,
-    required this.updateMatch,
-    required this.deleteMatch,
   });
 
   @override
@@ -92,9 +83,6 @@ class LivePage extends StatelessWidget {
                                 builder: (_) => BracketPage(
                                   tournament: item,
                                   getMatches: getMatches,
-                                  addMatch: addMatch,
-                                  updateMatch: updateMatch,
-                                  deleteMatch: deleteMatch,
                                 ),
                               ),
                             );

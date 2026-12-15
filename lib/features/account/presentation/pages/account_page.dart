@@ -1,10 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../tournament/domain/entities/tournament.dart';
+import '../../../tournament/domain/usecases/add_match.dart';
+import '../../../tournament/domain/usecases/add_participants.dart';
 import '../../../tournament/domain/usecases/add_tournament.dart';
+import '../../../tournament/domain/usecases/delete_match.dart';
+import '../../../tournament/domain/usecases/delete_participant.dart';
 import '../../../tournament/domain/usecases/delete_tournament.dart';
+import '../../../tournament/domain/usecases/get_matches.dart';
+import '../../../tournament/domain/usecases/get_participants.dart';
 import '../../../tournament/domain/usecases/get_tournaments.dart';
+import '../../../tournament/domain/usecases/update_match.dart';
 import '../../../tournament/domain/usecases/update_tournament.dart';
 import '../../../tournament/presentation/pages/create_tournament_page.dart';
+import '../../../tournament/presentation/pages/manage_tournament_page.dart';
 import '../../../tournament/presentation/pages/my_tournaments_page.dart';
 import 'auth_controller.dart';
 
@@ -14,6 +23,13 @@ class AccountPage extends StatefulWidget {
   final AddTournament createTournament;
   final UpdateTournament updateTournament;
   final DeleteTournament deleteTournament;
+  final GetMatches getMatches;
+  final AddMatch addMatch;
+  final UpdateMatch updateMatch;
+  final DeleteMatch deleteMatch;
+  final GetParticipants getParticipants;
+  final AddParticipants addParticipants;
+  final DeleteParticipant deleteParticipant;
   final VoidCallback? onDataChanged;
 
   const AccountPage({
@@ -23,6 +39,13 @@ class AccountPage extends StatefulWidget {
     required this.createTournament,
     required this.updateTournament,
     required this.deleteTournament,
+    required this.getMatches,
+    required this.addMatch,
+    required this.updateMatch,
+    required this.deleteMatch,
+    required this.getParticipants,
+    required this.addParticipants,
+    required this.deleteParticipant,
     this.onDataChanged,
   });
 
@@ -43,6 +66,79 @@ class _AccountPageState extends State<AccountPage> {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openParticipantAndSchedulePicker() async {
+    try {
+      final tournaments = await widget.getTournaments();
+      if (!mounted) return;
+
+      if (tournaments.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Buat turnamen terlebih dahulu sebelum kelola peserta.',
+            ),
+          ),
+        );
+        return;
+      }
+
+      final selected = await showModalBottomSheet<Tournament>(
+        context: context,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(
+                title: Text(
+                  'Pilih Turnamen untuk Kelola Peserta & Jadwal',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              ...tournaments.map(
+                (t) => ListTile(
+                  leading: const Icon(Icons.emoji_events_outlined),
+                  title: Text(t.name),
+                  subtitle: Text('${t.category} • ${t.format}'),
+                  onTap: () => Navigator.pop(context, t),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      if (selected == null || !mounted) return;
+
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ManageTournamentPage(
+            tournament: selected,
+            getMatches: widget.getMatches,
+            addMatch: widget.addMatch,
+            updateMatch: widget.updateMatch,
+            deleteMatch: widget.deleteMatch,
+            getParticipants: widget.getParticipants,
+            addParticipants: widget.addParticipants,
+            deleteParticipant: widget.deleteParticipant,
+          ),
+        ),
+      );
+
+      if (mounted) {
+        widget.onDataChanged?.call();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memuat daftar turnamen: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   Future<void> _handleSubmit() async {
@@ -122,7 +218,7 @@ class _AccountPageState extends State<AccountPage> {
                     leading: Icon(Icons.visibility_outlined),
                     title: Text('Mode Melihat Saja (Tanpa Akun)'),
                     subtitle: Text(
-                      'Kamu bisa melihat daftar turnamen dan bagan. Masuk atau buat akun untuk membuat turnamen baru.',
+                      'Kamu bisa melihat daftar turnamen dan bagan. Masuk atau buat akun untuk mengelola turnamen, peserta, dan jadwal.',
                     ),
                   ),
                 ),
@@ -286,10 +382,20 @@ class _AccountPageState extends State<AccountPage> {
                     ),
                     const Divider(height: 1),
                     ListTile(
+                      leading: const Icon(Icons.groups_2_outlined),
+                      title: const Text('Kelola Peserta & Jadwal Otomatis'),
+                      subtitle: const Text(
+                        'Tambah/hapus peserta, acak lawan, dan atur jadwal',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _openParticipantAndSchedulePicker,
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
                       leading: const Icon(Icons.emoji_events_outlined),
                       title: const Text('Turnamen Saya'),
                       subtitle: const Text(
-                        'Update status live, jadwal, dan link live',
+                        'Kelola peserta/jadwal, edit info, atau hapus turnamen',
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () async {
@@ -300,6 +406,13 @@ class _AccountPageState extends State<AccountPage> {
                               getTournaments: widget.getTournaments,
                               updateTournament: widget.updateTournament,
                               deleteTournament: widget.deleteTournament,
+                              getMatches: widget.getMatches,
+                              addMatch: widget.addMatch,
+                              updateMatch: widget.updateMatch,
+                              deleteMatch: widget.deleteMatch,
+                              getParticipants: widget.getParticipants,
+                              addParticipants: widget.addParticipants,
+                              deleteParticipant: widget.deleteParticipant,
                             ),
                           ),
                         );

@@ -7,14 +7,19 @@ import 'features/account/domain/usecases/register_user.dart';
 import 'features/account/presentation/pages/account_page.dart';
 import 'features/account/presentation/pages/auth_controller.dart';
 import 'features/tournament/data/datasources/match_remote_datasource.dart';
+import 'features/tournament/data/datasources/participant_remote_datasource.dart';
 import 'features/tournament/data/datasources/tournament_remote_datasource.dart';
 import 'features/tournament/data/repositories/match_repository_impl.dart';
+import 'features/tournament/data/repositories/participant_repository_impl.dart';
 import 'features/tournament/data/repositories/tournament_repository_impl.dart';
 import 'features/tournament/domain/usecases/add_match.dart';
+import 'features/tournament/domain/usecases/add_participants.dart';
 import 'features/tournament/domain/usecases/add_tournament.dart';
 import 'features/tournament/domain/usecases/delete_match.dart';
+import 'features/tournament/domain/usecases/delete_participant.dart';
 import 'features/tournament/domain/usecases/delete_tournament.dart';
 import 'features/tournament/domain/usecases/get_matches.dart';
+import 'features/tournament/domain/usecases/get_participants.dart';
 import 'features/tournament/domain/usecases/get_tournaments.dart';
 import 'features/tournament/domain/usecases/update_match.dart';
 import 'features/tournament/domain/usecases/update_tournament.dart';
@@ -62,6 +67,10 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
   late final UpdateMatch _updateMatch;
   late final DeleteMatch _deleteMatch;
 
+  late final GetParticipants _getParticipants;
+  late final AddParticipants _addParticipants;
+  late final DeleteParticipant _deleteParticipant;
+
   late final List<Widget> _pages;
   late final AuthController _authController;
 
@@ -95,38 +104,30 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     _updateMatch = UpdateMatch(matchRepository);
     _deleteMatch = DeleteMatch(matchRepository);
 
+    final participantRepository = ParticipantRepositoryImpl(
+      ParticipantRemoteDataSourceImpl(),
+    );
+    _getParticipants = GetParticipants(participantRepository);
+    _addParticipants = AddParticipants(participantRepository);
+    _deleteParticipant = DeleteParticipant(participantRepository);
+
     _pages = [
-      HomePage(
-        authController: _authController,
-        getTournaments: _getTournaments,
-        addTournament: _addTournament,
-        updateTournament: _updateTournament,
-        deleteTournament: _deleteTournament,
-        getMatches: _getMatches,
-        addMatch: _addMatch,
-        updateMatch: _updateMatch,
-        deleteMatch: _deleteMatch,
-      ),
-      ExplorePage(
-        getTournaments: _getTournaments,
-        getMatches: _getMatches,
-        addMatch: _addMatch,
-        updateMatch: _updateMatch,
-        deleteMatch: _deleteMatch,
-      ),
-      LivePage(
-        getTournaments: _getTournaments,
-        getMatches: _getMatches,
-        addMatch: _addMatch,
-        updateMatch: _updateMatch,
-        deleteMatch: _deleteMatch,
-      ),
+      HomePage(getTournaments: _getTournaments, getMatches: _getMatches),
+      ExplorePage(getTournaments: _getTournaments, getMatches: _getMatches),
+      LivePage(getTournaments: _getTournaments, getMatches: _getMatches),
       AccountPage(
         authController: _authController,
         getTournaments: _getTournaments,
         createTournament: _addTournament,
         updateTournament: _updateTournament,
         deleteTournament: _deleteTournament,
+        getMatches: _getMatches,
+        addMatch: _addMatch,
+        updateMatch: _updateMatch,
+        deleteMatch: _deleteMatch,
+        getParticipants: _getParticipants,
+        addParticipants: _addParticipants,
+        deleteParticipant: _deleteParticipant,
         onDataChanged: () {
           setState(() {});
         },
