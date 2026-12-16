@@ -7,15 +7,6 @@ Aplikasi manajemen turnamen lintas platform berbasis **Flutter**, **Node.js / Ex
 * **Mode Panitia:** Tambah peserta massal (anti-duplikat), *generate* jadwal otomatis multi-*court*, alokasi `BYE` otomatis, laga **Perebutan Juara 3**, dan podium **Juara 1–3**.
 * **Mode Penonton:** Klasemen poin Swiss & alur gugur, filter status (*Live/Selesai*) & ronde, jadwal pertandingan, serta tautan *live stream* interaktif.
 
-## 🏗️ Struktur Proyek
-
-```text
-tournament_app/
-├── API/          # Backend REST API (Express + MySQL)
-├── lib/          # Frontend Flutter (Clean Architecture)
-└── pubspec.yaml
-```
-
 ## 🚀 Cara Menjalankan
 
 ### 1. Database & Backend (`API/`)
